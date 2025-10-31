@@ -1,0 +1,160 @@
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: trading-assistant-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    environment:
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}
+    command: >
+      sh -c "redis-server
+      --appendonly yes
+      --requirepass $${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}
+      --databases 16"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - trading-network
+
+  mysql:
+    image: mysql:8.0
+    container_name: trading-assistant-mysql
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:-root_password}
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-trading_assistant}
+      - MYSQL_USER=${MYSQL_USER:-trading_user}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-trading_pass}
+    command: --default-authentication-plugin=mysql_native_password --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD:-root_password}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - trading-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading-assistant-app
+    ports:
+      - "${APP_PORT:-5555}:5555"
+    volumes:
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./.env:/app/.env:ro
+    environment:
+      - DEBUG=${DEBUG:-false}
+      - APP_HOST=0.0.0.0
+      - APP_PORT=5555
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-trading_assistant}
+      - MYSQL_USER=${MYSQL_USER:-trading_user}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-trading_pass}
+      - OKX_API_KEY=${OKX_API_KEY}
+      - OKX_API_SECRET=${OKX_API_SECRET}
+      - OKX_PASSPHRASE=${OKX_PASSPHRASE}
+      - OKX_TESTNET=${OKX_TESTNET:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    command: ./run.sh
+    networks:
+      - trading-network
+
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading-assistant-celery-worker
+    volumes:
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./.env:/app/.env:ro
+    environment:
+      - DEBUG=${DEBUG:-false}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-trading_assistant}
+      - MYSQL_USER=${MYSQL_USER:-trading_user}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-trading_pass}
+      - OKX_API_KEY=${OKX_API_KEY}
+      - OKX_API_SECRET=${OKX_API_SECRET}
+      - OKX_PASSPHRASE=${OKX_PASSPHRASE}
+      - OKX_TESTNET=${OKX_TESTNET:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    command: ./run_worker.sh
+    networks:
+      - trading-network
+
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: trading-assistant-celery-beat
+    volumes:
+      - ./models:/app/models
+      - ./logs:/app/logs
+      - ./.env:/app/.env:ro
+    environment:
+      - DEBUG=${DEBUG:-false}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-ETaRuujVKHwbEAiJ}
+      - MYSQL_HOST=mysql
+      - MYSQL_PORT=3306
+      - MYSQL_DATABASE=${MYSQL_DATABASE:-trading_assistant}
+      - MYSQL_USER=${MYSQL_USER:-trading_user}
+      - MYSQL_PASSWORD=${MYSQL_PASSWORD:-trading_pass}
+      - OKX_API_KEY=${OKX_API_KEY}
+      - OKX_API_SECRET=${OKX_API_SECRET}
+      - OKX_PASSPHRASE=${OKX_PASSPHRASE}
+      - OKX_TESTNET=${OKX_TESTNET:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+    restart: unless-stopped
+    command: ./run_beat.sh
+    networks:
+      - trading-network
+
+networks:
+  trading-network:
+    driver: bridge
+
+volumes:
+  redis_data:
+    driver: local
+  mysql_data:
+    driver: local
